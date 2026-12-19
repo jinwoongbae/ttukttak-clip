@@ -1,0 +1,7 @@
+/target
+/dist
+# FFmpeg binaries: fetched by scripts/fetch_ffmpeg.ps1 (hash-checked)
+/third_party/ffmpeg/*.exe
+/samples/*.mp4
+/samples/*.wav
+/samples/out/

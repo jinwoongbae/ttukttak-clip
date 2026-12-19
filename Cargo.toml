@@ -1,0 +1,28 @@
+[package]
+name = "ttukttak-clip"
+version = "0.1.0"
+edition = "2024"
+description = "뚝딱클립 — 무료 멀티트랙 영상 편집기"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+cpal = "0.18.2"
+eframe = { version = "0.38.1", features = ["persistence"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
+rfd = "0.18.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skia = "0.12.0"
+ttf-parser = "0.25.1"
+
+[build-dependencies]
+winresource = "0.1.34"
+
+[profile.release]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
