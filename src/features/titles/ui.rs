@@ -44,7 +44,8 @@ pub fn list(ui: &mut egui::Ui, h: f32) -> Option<Pick> {
             let (rect, r) = ui.allocate_exact_size(vec2(34.0, 24.0), Sense::click());
             ui.painter().rect_filled(rect, 4.0, Color32::from_rgb(c[0], c[1], c[2]));
             if r.hovered() {
-                ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(2.0, theme::ACCENT), egui::StrokeKind::Outside);
+                // Inside the swatch, so pointing at it never makes it look bigger.
+                ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Inside);
             }
             if r.on_hover_text("색 화면 넣기").clicked() {
                 pick = Some(Pick::Solid(c));
