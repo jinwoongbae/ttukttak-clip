@@ -6,13 +6,14 @@ const EPS: f64 = 1e-6;
 
 impl Project {
     /// Adds a file already probed, taking the project's size and frame rate
-    /// from the first video when the timeline is still empty.
+    /// from the first video when the timeline is still empty (and the frame
+    /// was not chosen on purpose).
     pub fn add_media(&mut self, mut m: Media) -> Id {
         if let Some(old) = self.media.iter().find(|x| x.path == m.path) {
             return old.id;
         }
         m.id = self.alloc();
-        if m.kind == MediaKind::Video && self.duration() == 0.0 && m.width > 0 && m.height > 0 {
+        if m.kind == MediaKind::Video && !self.frame_set && self.duration() == 0.0 && m.width > 0 && m.height > 0 {
             self.width = m.width & !1;
             self.height = m.height & !1;
             if m.fps >= 10.0 && m.fps <= 120.0 {

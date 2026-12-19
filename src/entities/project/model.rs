@@ -20,6 +20,10 @@ pub struct Project {
     /// Behind every track.
     #[serde(default)]
     pub background: [u8; 3],
+    /// The frame was chosen on purpose: the first video put in does not
+    /// change it.
+    #[serde(default)]
+    pub frame_set: bool,
     pub media: Vec<Media>,
     pub tracks: Vec<Track>,
     pub next_id: Id,
@@ -370,7 +374,7 @@ impl Default for Project {
 
 impl Project {
     pub fn new() -> Self {
-        let mut p = Project { width: 1920, height: 1080, fps: 30.0, background: [0, 0, 0], media: Vec::new(), tracks: Vec::new(), next_id: 1 };
+        let mut p = Project { width: 1920, height: 1080, fps: 30.0, background: [0, 0, 0], frame_set: false, media: Vec::new(), tracks: Vec::new(), next_id: 1 };
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Video);
         p.add_track(TrackKind::Audio);

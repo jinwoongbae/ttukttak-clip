@@ -57,12 +57,49 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1
 `dist\ttukttak-clip-<버전>-windows-x64\` 폴더와 같은 이름의 `.zip`이 생깁니다.
 안에는 `ttukttak-clip.exe`, FFmpeg(`ffmpeg\`), `LICENSE`, 이 README가 들어 있습니다.
 
+## 명령줄로 쓰기
+
+창 없이 프로젝트를 만들고 고치고 내보냅니다. 사람, 스크립트, AI 에이전트 모두 씁니다.
+
+```
+ttukttak-clip --help                                     전체 사용법
+ttukttak-clip --ops                                      편집 단계(JSON) 쓰는 법
+ttukttak-clip --edit new 단계.json 결과.ttv                편집 단계로 프로젝트 만들기 (있는 .ttv를 고칠 수도)
+ttukttak-clip --info 결과.ttv                             트랙·클립 번호·시간을 JSON으로
+ttukttak-clip --sheet 결과.ttv 장면.png 12                 고르게 뽑은 장면 12장을 한 그림에
+ttukttak-clip --shot 결과.ttv 3.5 장면.png                 한 장면을 그림으로
+ttukttak-clip --export 결과.ttv 결과.mp4 nvidia --quality 20
+ttukttak-clip --fonts 고딕                               글자 클립에 쓸 설치된 글꼴
+```
+
+편집 단계는 이렇게 씁니다 (한 줄에 하나씩, 또는 JSON 배열):
+
+```
+{"op":"project","shape":"세로","quality":1080}
+{"op":"add_media","path":"촬영1.mp4","from":2,"to":8}
+{"op":"add_media","path":"촬영2.mp4"}
+{"op":"add_media","path":"음악.mp3","at":0}
+{"op":"add_title","text":"여행 첫날","at":0,"len":3,"preset":"굵은 제목"}
+{"op":"track","track":"A1","volume":0.3}
+```
+
+`--edit`는 한 단계라도 실패하면 저장하지 않고 종료 코드 1로 끝납니다.
+
+## AI로 영상 편집하기 (MCP)
+
+`ttukttak-clip --mcp`는 MCP(Model Context Protocol) 서버로 돌아갑니다. Claude 같은 AI가 파일을 넣고, 자르고,
+글자·장면 전환·움직임을 넣고, 장면을 그림으로 보며 확인한 뒤 mp4로 내보냅니다. 창은 뜨지 않습니다.
+
+```
+claude mcp add ttukttak-clip -- "C:\경로\ttukttak-clip.exe" --mcp
+```
+
+도구: `new_project`, `open_project`, `project_info`, `probe_media`, `edit`(편집 단계), `undo`,
+`render_frames`(장면을 그림으로), `save_project`, `export_video`, `list_fonts`.
+
 ## 확인용 명령
 
 ```
-ttukttak-clip --probe <파일>                              파일 정보
-ttukttak-clip --shot <프로젝트|파일> <초> <그림.png> [폭]   한 프레임을 그림으로
-ttukttak-clip --export <프로젝트|파일> <영상.mp4> [cpu|nvidia|amd|intel]
 ttukttak-clip --demo <새.ttv> <영상> [영상…]               전환·키프레임·글자·화면 속 화면이 든 시험용 프로젝트
 ttukttak-clip <프로젝트> --capture <화면.png>              창을 띄워 찍고 끝내기
                                                          (TTV_AT=초, TTV_SELECT=n, TTV_SHOW=export|settings, TTV_PLAY=1)
@@ -75,6 +112,8 @@ ttukttak-clip <프로젝트> --capture <화면.png>              창을 띄워 �
 ```
 src/
   app/        창 전체: 상태, 메뉴, 도구 모음(toolbar), 단축키, 파일, 점검용 실행(checks)
+              창 없이: cli (명령줄), mcp (AI 도구용 서버), ops (편집 단계), headless (장면 그림·내보내기),
+              describe (프로젝트를 JSON으로)
   widgets/    timeline (트랙·클립·재생 위치), viewer (미리보기와 손잡이),
               inspector (아래 기능들의 설정을 모아 보여 줌), library (미디어·글자·전환 목록)
   features/   playback (미리보기·소리 출력), export (MP4 만들기), import (파일 읽기),

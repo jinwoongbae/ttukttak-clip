@@ -2,6 +2,11 @@
 //! settings on the right, the timeline below.
 
 mod checks;
+pub mod cli;
+pub mod describe;
+pub mod headless;
+pub mod mcp;
+pub mod ops;
 mod files;
 mod keys;
 mod menu;
