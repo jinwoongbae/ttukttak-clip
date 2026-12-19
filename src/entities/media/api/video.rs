@@ -1,6 +1,7 @@
 //! Pictures out of video files: FFmpeg decodes, scales and hands over raw
 //! RGBA frames through a pipe.
 
+use std::collections::VecDeque;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -29,8 +30,15 @@ pub fn fit(w: u32, h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     (ew, eh)
 }
 
+/// The frames kept per stream to step back through, in bytes.
+const KEEP_BYTES: usize = 96 << 20;
+/// A step back past what is kept starts this far before the frame asked
+/// for, so the next steps back are kept already.
+const BACK: f64 = 1.0;
+
 /// Frames read in order from one place in a file, at a fixed rate. Reading
 /// on a little ahead is quick; going back or far ahead starts FFmpeg again.
+/// The frames last read are kept, so stepping back through them is quick.
 pub struct VideoStream {
     path: PathBuf,
     pub w: u32,
@@ -43,16 +51,21 @@ pub struct VideoStream {
     rx: Receiver<Frame>,
     child: Option<Child>,
     ended: bool,
+    /// Recent frames and their times, oldest first.
+    kept: VecDeque<(f64, Arc<Frame>)>,
+    /// Times FFmpeg was started again (for the tests).
+    pub restarts: u32,
 }
 
 impl VideoStream {
     pub fn open(path: &Path, t: f64, w: u32, h: u32, rate: f64) -> Result<Self, String> {
         let (child, rx) = spawn(path, t, w, h, rate)?;
-        Ok(VideoStream { path: path.to_path_buf(), w, h, rate, start: t, next: 0, cur: None, rx, child: Some(child), ended: false })
+        Ok(VideoStream { path: path.to_path_buf(), w, h, rate, start: t, next: 0, cur: None, rx, child: Some(child), ended: false, kept: VecDeque::new(), restarts: 0 })
     }
 
     fn restart(&mut self, t: f64) {
         self.kill();
+        self.restarts += 1;
         self.start = t;
         self.next = 0;
         self.cur = None;
@@ -77,17 +90,46 @@ impl VideoStream {
         self.start + self.next as f64 / self.rate
     }
 
+    /// How many frames are kept: a few seconds at most.
+    fn keep(&self) -> usize {
+        (KEEP_BYTES / (self.w as usize * self.h as usize * 4).max(1)).clamp(8, (self.rate * 4.0) as usize)
+    }
+
+    /// A kept frame showing at `t`.
+    fn kept_at(&self, t: f64) -> Option<Arc<Frame>> {
+        let half = 0.5 / self.rate;
+        self.kept.iter().filter(|(ft, _)| (ft - t).abs() <= half).min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs())).map(|(_, f)| f.clone())
+    }
+
     /// The frame showing at source time `t`.
     pub fn get(&mut self, t: f64) -> Option<Arc<Frame>> {
         let half = 0.5 / self.rate;
-        let behind = self.cur.as_ref().map_or(t < self.start - half, |(ct, _)| t < ct - half);
-        if behind || t > self.next_time() + 2.0 {
+        let at = self.cur.as_ref().map(|(ct, _)| *ct);
+        let behind = at.map_or(t < self.start - half, |ct| t < ct - half);
+        if behind {
+            if let Some(f) = self.kept_at(t) {
+                return Some(f);
+            }
+            // A step or two back: start a little earlier, keeping the frames
+            // on the way, so the steps after this one are quick. Far back
+            // (a jump on the timeline) goes straight there.
+            let near = at.is_some_and(|ct| ct - t < 3.0);
+            let from = if near { (t - BACK.min(self.keep() as f64 / self.rate * 0.8)).max(0.0) } else { t };
+            self.restart(from);
+        } else if t > self.next_time() + 2.0 {
             self.restart(t);
         }
         while !self.ended && (self.cur.is_none() || self.next_time() <= t + half) {
             match self.rx.recv() {
                 Ok(f) => {
-                    self.cur = Some((self.next_time(), Arc::new(f)));
+                    let f = Arc::new(f);
+                    let ft = self.next_time();
+                    self.kept.retain(|(kt, _)| (kt - ft).abs() > half);
+                    self.kept.push_back((ft, f.clone()));
+                    while self.kept.len() > self.keep() {
+                        self.kept.pop_front();
+                    }
+                    self.cur = Some((ft, f));
                     self.next += 1;
                 }
                 Err(_) => self.ended = true,
@@ -175,5 +217,34 @@ mod tests {
         assert_eq!(fit(1920, 1080, 960, 960), (960, 540));
         assert_eq!(fit(1080, 1920, 640, 360), (202, 360));
         assert_eq!(fit(100, 50, 960, 540), (100, 50));
+    }
+}
+
+#[cfg(test)]
+mod stepping {
+    use super::*;
+
+    #[test]
+    fn stepping_back_uses_the_frames_kept() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("samples").join("testsrc.mp4");
+        let fd = 1.0 / 30.0;
+        let mut s = VideoStream::open(&path, 2.0, 160, 90, 30.0).unwrap();
+        s.get(3.0).unwrap();
+        let r = s.restarts;
+        // Back a frame at a time through what was just played: no new FFmpeg.
+        for i in 1..=20 {
+            assert!(s.get(3.0 - i as f64 * fd).is_some());
+        }
+        assert_eq!(s.restarts, r);
+        // Past what is kept: one start, a second before, then quick again.
+        s.get(1.0).unwrap();
+        let r = s.restarts;
+        for i in 1..=15 {
+            s.get(1.0 - i as f64 * fd).unwrap();
+        }
+        assert_eq!(s.restarts, r);
+        // The frame kept for a time is the one decoding there gives.
+        let mut fresh = VideoStream::open(&path, 0.5, 160, 90, 30.0).unwrap();
+        assert!(s.get(0.5).unwrap().data == fresh.get(0.5).unwrap().data);
     }
 }

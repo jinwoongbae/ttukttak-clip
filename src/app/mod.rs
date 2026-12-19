@@ -440,7 +440,7 @@ impl eframe::App for App {
                 ui.label(RichText::new(if self.selected.is_empty() { "프로젝트" } else { "속성" }).strong().size(14.5));
                 if !self.selected.is_empty() {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("✕ 선택 해제").on_hover_text("클립 고르기를 풉니다 (Esc, 또는 타임라인 빈 곳 클릭)\n풀면 여기에 프로젝트 설정이 나옵니다").clicked() {
+                        if ui.small_button("✕ 선택 해제").on_hover_text("클립 고르기를 풉니다 (Esc, 또는 타임라인·미리보기의 빈 곳 클릭)\n풀면 여기에 프로젝트 설정이 나옵니다").clicked() {
                             self.selected.clear();
                         }
                     });
@@ -489,6 +489,19 @@ impl eframe::App for App {
                 self.status = s;
             }
             self.busy |= o.busy;
+        }
+        if let Some(pick) = v_out.as_ref().and_then(|v| v.pick) {
+            match pick {
+                Some(id) if ctx.input(|i| i.modifiers.command || i.modifiers.shift) => {
+                    if let Some(k) = self.selected.iter().position(|s| *s == id) {
+                        self.selected.remove(k);
+                    } else {
+                        self.selected.push(id);
+                    }
+                }
+                Some(id) => self.selected = vec![id],
+                None => self.selected.clear(),
+            }
         }
         let want = v_out.as_ref().map(|v| v.want).unwrap_or((640, 360));
         self.busy |= v_out.is_some_and(|v| v.busy);

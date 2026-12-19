@@ -37,8 +37,12 @@ pub fn show(ui: &mut egui::Ui, p: &mut Project, id: Id, playhead: f64) -> Out {
         ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(f32::INFINITY));
     });
     ui.label(RichText::new(format!("{} ~ {}  (길이 {})", timecode::timecode(c.start, fps), timecode::timecode(c.end(), fps), timecode::timecode(c.len, fps))).small().color(theme::TEXT_DIM));
+    let mut to_clip = false;
     if playhead < c.start || playhead >= c.end() {
-        ui.label(RichText::new("재생 위치가 클립 밖에 있어 키프레임은 클립의 가까운 쪽 끝에 붙습니다").small().color(theme::WARN));
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("재생 위치가 이 클립 밖입니다").small().color(theme::TEXT_DIM));
+            to_clip = ui.small_button("클립으로 이동").on_hover_text("재생 위치를 클립의 시작으로 옮깁니다 (미리보기에서 보며 고칠 수 있게)").clicked();
+        });
     }
     ui.add_space(4.0);
 
@@ -61,6 +65,6 @@ pub fn show(ui: &mut egui::Ui, p: &mut Project, id: Id, playhead: f64) -> Out {
     if let Some(s) = new_speed {
         p.set_speed(id, s);
     }
-    out.seek = jump.map(|t| start + t);
+    out.seek = jump.map(|t| start + t).or(to_clip.then_some(start));
     out
 }

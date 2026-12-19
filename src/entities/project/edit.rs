@@ -47,6 +47,33 @@ impl Project {
         self.add_track(kind)
     }
 
+    /// After the frame changed from `w0`×`h0` to its size now: moves every
+    /// clip's position (keys too) in proportion, and grows or shrinks
+    /// titles with the frame's short side, so what sat at the top stays at
+    /// the top and in the frame. Pictures already fit the frame by themselves.
+    pub fn follow_frame(&mut self, w0: u32, h0: u32) {
+        if w0 == 0 || h0 == 0 || (w0, h0) == (self.width, self.height) {
+            return;
+        }
+        let sx = self.width as f32 / w0 as f32;
+        let sy = self.height as f32 / h0 as f32;
+        let ss = self.width.min(self.height) as f32 / w0.min(h0) as f32;
+        let scale = |a: &mut super::anim::Anim, k: f32| {
+            a.value *= k;
+            for key in &mut a.keys {
+                key.v *= k;
+            }
+        };
+        for c in self.tracks.iter_mut().flat_map(|t| t.clips.iter_mut()) {
+            scale(&mut c.transform.x, sx);
+            scale(&mut c.transform.y, sy);
+            if let Source::Text(st) = &mut c.source {
+                st.size = (st.size * ss).max(4.0);
+                st.outline *= ss;
+            }
+        }
+    }
+
     /// Puts a media file on the timeline at `at`. Returns the clip's id.
     pub fn place_media(&mut self, media: Id, at: f64, track: Option<usize>) -> Option<Id> {
         let m = self.media(media)?.clone();
@@ -376,6 +403,21 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_stays_in_the_frame_when_the_frame_turns() {
+        let mut p = Project::new();
+        (p.width, p.height) = (1080, 1920);
+        let st = TextStyle { size: 130.0, ..Default::default() };
+        let id = p.place_generated(Source::Text(st), "제목", 0.0, 2.0);
+        p.clip_mut(id).unwrap().transform.y.value = -600.0;
+        (p.width, p.height) = (1280, 720);
+        p.follow_frame(1080, 1920);
+        let c = p.clip(id).unwrap();
+        // Still in the top part: 600 of 960 above the middle is 225 of 360.
+        assert_eq!(c.transform.y.value, -225.0);
+        assert!((c.text().unwrap().size - 130.0 * 720.0 / 1080.0).abs() < 0.01);
+    }
 
     fn video(p: &mut Project, dur: f64) -> Id {
         p.add_media(Media { id: 0, path: format!("v{dur}.mp4").into(), kind: MediaKind::Video, duration: dur, width: 1280, height: 720, fps: 30.0, has_audio: true })

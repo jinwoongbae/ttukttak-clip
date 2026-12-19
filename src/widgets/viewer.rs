@@ -28,6 +28,9 @@ pub struct Out {
     /// The picture size to ask the renderer for.
     pub want: (u32, u32),
     pub busy: bool,
+    /// A click in the picture: the clip there to choose, or None (an empty
+    /// spot) to let go of the choice.
+    pub pick: Option<Option<Id>>,
 }
 
 /// A picture ready to show: premultiplied RGBA.
@@ -64,12 +67,21 @@ impl Viewer {
         if let Some(t) = &self.tex {
             ui.painter().image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
-        let mut out = Out { want: (w, h), busy: false };
+        let mut out = Out { want: (w, h), busy: false, pick: None };
         let frame = (p.width as f32, p.height as f32);
         grid_ui::paint(&ui.painter_at(rect), rect, grid, &[], frame);
 
         // The selected clip's outline and handles.
         let k = rect.width() / p.width.max(1) as f32;
+        // A click chooses what is under it (an empty spot lets go).
+        let resp = ui.interact(avail, ui.scope_id().with("viewer"), Sense::click_and_drag());
+        if resp.clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let at = (pos - rect.min) / k;
+            let hit = rect.contains(pos).then(|| compose::clip_at(p, playhead, at.x, at.y)).flatten();
+            out.pick = Some(hit);
+        }
         let to_screen = |x: f32, y: f32| rect.min + vec2(x * k, y * k);
         let Some(&id) = selected.first() else { return out };
         let Some((ti, _)) = p.find(id) else { return out };
@@ -87,7 +99,6 @@ impl Viewer {
         }
         let centre = quad.iter().fold(Pos2::ZERO, |a, q| a + q.to_vec2()) / 4.0;
 
-        let resp = ui.interact(avail, ui.scope_id().with("viewer"), Sense::drag());
         let local = playhead - c.start;
         if resp.drag_started()
             && let Some(press) = ui.input(|i| i.pointer.press_origin())

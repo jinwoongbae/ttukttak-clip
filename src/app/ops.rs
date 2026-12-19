@@ -226,6 +226,7 @@ pub fn apply(p: &mut Project, s: &Value, base: Option<&Path>) -> Result<Value, S
     let op = s.get("op").and_then(Value::as_str).ok_or("op가 필요합니다")?;
     match op {
         "project" => {
+            let before = (p.width, p.height);
             if let Some(sh) = s.get("shape").and_then(Value::as_str) {
                 let shape = match sh {
                     "가로" | "wide" | "16:9" => Shape::Wide,
@@ -249,6 +250,7 @@ pub fn apply(p: &mut Project, s: &Value, base: Option<&Path>) -> Result<Value, S
                 p.background = [c[0], c[1], c[2]];
             }
             p.frame_set = true;
+            p.follow_frame(before.0, before.1);
             Ok(json!({"width": p.width, "height": p.height, "fps": p.fps}))
         }
         "add_media" => {

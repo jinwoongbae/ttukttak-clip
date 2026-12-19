@@ -24,7 +24,7 @@ pub fn anim_row(ui: &mut egui::Ui, label: &str, a: &mut Anim, local: f64, factor
         ui.spacing_mut().item_spacing.x = 2.0;
         let on = a.key_at(local).is_some();
         let col = if on { Color32::from_rgb(255, 210, 90) } else if a.animated() { theme::TEXT } else { theme::TEXT_DIM };
-        if ui.add(egui::Button::new(RichText::new(if on { "◆" } else { "◇" }).color(col)).frame(false)).on_hover_text(if on { "키프레임 지우기" } else { "키프레임 넣기 (이 시점의 값)" }).clicked() {
+        if ui.add(egui::Button::new(RichText::new(if on { "◆" } else { "◇" }).color(col)).frame(false)).on_hover_text(if on { "키프레임 지우기" } else { "키프레임 넣기: 재생 위치의 시점에 지금 값을 기록합니다\n(재생 위치가 클립 밖이면 클립의 가까운 쪽 끝에 기록)" }).clicked() {
             a.toggle_key(local);
         }
         if a.animated() {

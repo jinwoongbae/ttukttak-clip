@@ -166,6 +166,29 @@ impl Cx<'_> {
     }
 }
 
+/// The clip seen at frame point (`x`, `y`) at time `t`: the topmost one
+/// drawn there, on a shown and unlocked video track.
+pub fn clip_at(p: &Project, t: f64, x: f32, y: f32) -> Option<crate::entities::project::model::Id> {
+    // Tracks run top to bottom, and the top one is drawn over the rest.
+    for tr in p.tracks.iter().filter(|tr| tr.kind == crate::entities::project::model::TrackKind::Video && !tr.hidden && !tr.locked) {
+        let Some(ci) = tr.clip_at(t) else { continue };
+        let c = &tr.clips[ci];
+        if let Some(q) = outline(p, c, t)
+            && inside(&q, x, y)
+        {
+            return Some(c.id);
+        }
+    }
+    None
+}
+
+/// Whether a point is inside a four-cornered shape (corners in order).
+fn inside(q: &[Point; 4], x: f32, y: f32) -> bool {
+    let side = |a: Point, b: Point| (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
+    let s: Vec<f32> = (0..4).map(|i| side(q[i], q[(i + 1) % 4])).collect();
+    s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0)
+}
+
 /// The size a media clip shows at with scale 1: fitted inside the frame,
 /// or (`fill`) covering it.
 pub fn fitted(m: &Media, p: &Project, fill: bool) -> (f32, f32) {
@@ -268,6 +291,21 @@ mod tests {
             ids.push(id);
         }
         (p, ids)
+    }
+
+    #[test]
+    fn a_click_finds_the_clip_on_top() {
+        let (mut p, ids) = solid_project(&[[255, 0, 0, 255]]);
+        // A small one on the track above, in the top-left corner.
+        let small = p.place_generated(Source::Solid([0, 0, 255, 255]), "작은 색", 0.0, 2.0);
+        let c = p.clip_mut(small).unwrap();
+        c.transform.scale.value = 0.25;
+        c.transform.x.value = -60.0;
+        c.transform.y.value = -30.0;
+        assert_eq!(clip_at(&p, 1.0, 20.0, 15.0), Some(small));
+        assert_eq!(clip_at(&p, 1.0, 120.0, 60.0), Some(ids[0]));
+        // Nothing there after the clips end.
+        assert_eq!(clip_at(&p, 3.0, 120.0, 60.0), None);
     }
 
     #[test]
