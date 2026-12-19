@@ -2,8 +2,10 @@
 
 use crate::entities::project::model::{Id, Project, Source, TextFont, TextStyle};
 
-/// Title styles to start from, sized for a frame `h` pixels tall.
-pub fn presets(h: f32) -> Vec<(&'static str, TextStyle)> {
+/// Title styles to start from, sized for a `w`×`h` frame by its short side
+/// (so a tall frame's titles fit across it as a wide frame's do).
+pub fn presets(w: f32, h: f32) -> Vec<(&'static str, TextStyle)> {
+    let h = w.min(h);
     let s = |size: f32| (h * size).round();
     vec![
         ("기본 제목", TextStyle { text: "제목을 입력하세요".into(), size: s(0.09), ..Default::default() }),
@@ -34,9 +36,15 @@ mod tests {
     #[test]
     fn a_title_goes_over_the_pictures() {
         let mut p = Project::new();
-        let id = add_title(&mut p, presets(1080.0).remove(0).1, 2.0);
+        let id = add_title(&mut p, presets(1920.0, 1080.0).remove(0).1, 2.0);
         let (ti, _) = p.find(id).unwrap();
         assert_eq!(p.tracks[ti].kind, crate::entities::project::model::TrackKind::Video);
         assert_eq!(p.clip(id).unwrap().name, "제목을 입력하세요");
+    }
+
+    #[test]
+    fn a_tall_frame_gets_the_wide_frames_sizes() {
+        let size = |w, h| presets(w, h).into_iter().map(|(_, s)| s.size).collect::<Vec<_>>();
+        assert_eq!(size(1080.0, 1920.0), size(1920.0, 1080.0));
     }
 }

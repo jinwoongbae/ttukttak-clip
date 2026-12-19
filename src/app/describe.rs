@@ -49,6 +49,9 @@ pub fn clip(p: &Project, c: &Clip) -> Value {
             if c.speed != 1.0 {
                 v["speed"] = json!(c.speed);
             }
+            if c.fill {
+                v["fit"] = json!("fill");
+            }
             if c.audio_detached {
                 v["audio_detached"] = json!(true);
             }

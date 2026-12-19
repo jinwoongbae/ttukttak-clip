@@ -287,6 +287,10 @@ pub struct Clip {
     /// A video clip whose sound was moved to an audio track.
     #[serde(default)]
     pub audio_detached: bool,
+    /// At size 1 the picture covers the frame (cut at the edges) instead of
+    /// fitting inside it (bars at the sides).
+    #[serde(default)]
+    pub fill: bool,
     #[serde(default)]
     pub transition: Option<Transition>,
 }
@@ -315,6 +319,7 @@ impl Clip {
             fade_in: 0.0,
             fade_out: 0.0,
             audio_detached: false,
+            fill: false,
             transition: None,
         }
     }

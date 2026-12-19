@@ -2,14 +2,18 @@
 
 use eframe::egui::{self, Color32, Rect, RichText, Sense, Stroke, vec2};
 
-use super::model::{FPS, SHARPNESS, Shape};
+use super::model::{self, FPS, SHARPNESS, Shape};
 use crate::entities::project::model::Project;
 use crate::shared::lib::timecode;
 use crate::shared::ui::controls::section;
 use crate::shared::ui::theme;
 
 pub fn show(ui: &mut egui::Ui, p: &mut Project) {
-    section(ui, "화면 모양", true, |ui| shape_cards(ui, p));
+    let before = (p.width, p.height, p.fps);
+    section(ui, "화면 모양", true, |ui| {
+        shape_cards(ui, p);
+        frame_source(ui, p);
+    });
     section(ui, "화질과 프레임", true, |ui| {
         egui::Grid::new("frame").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
             ui.label("화질");
@@ -63,6 +67,10 @@ pub fn show(ui: &mut egui::Ui, p: &mut Project) {
             ui.end_row();
         });
     });
+    // Chosen here on purpose: the first video put in no longer changes it.
+    if (p.width, p.height, p.fps) != before {
+        p.frame_set = true;
+    }
     section(ui, "프로젝트 정보", true, |ui| {
         let clips: usize = p.tracks.iter().map(|t| t.clips.len()).sum();
         egui::Grid::new("info").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
@@ -80,6 +88,28 @@ pub fn show(ui: &mut egui::Ui, p: &mut Project) {
     });
     ui.add_space(8.0);
     ui.label(RichText::new("타임라인에서 클립을 고르면 여기서 그 클립의 위치·크기·색·소리·전환을 바꿉니다.").small().color(theme::TEXT_DIM));
+}
+
+/// Where the frame's size comes from, and a way back to the video's own.
+fn frame_source(ui: &mut egui::Ui, p: &mut Project) {
+    let video = model::first_video(p).cloned();
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        let note = if p.frame_set {
+            "직접 정한 크기입니다. 영상을 넣어도 바뀌지 않습니다."
+        } else if p.duration() == 0.0 {
+            "처음 넣는 영상의 크기와 프레임에 맞춥니다."
+        } else {
+            "넣은 영상에 맞춘 크기입니다."
+        };
+        ui.label(RichText::new(note).small().color(theme::TEXT_DIM));
+        if let Some(m) = video
+            && ((m.width & !1, m.height & !1) != (p.width, p.height) || p.frame_set)
+            && ui.small_button("넣은 영상 크기에 맞추기").on_hover_text(format!("{} ({}×{}, {}fps)", m.name(), m.width, m.height, m.fps)).clicked()
+        {
+            model::match_video(p, &m);
+        }
+    });
 }
 
 /// The four shapes as cards, each with a small frame of its proportions.

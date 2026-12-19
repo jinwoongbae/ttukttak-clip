@@ -57,7 +57,7 @@ impl App {
             });
             group(ui, "넣기", |ui| {
                 if tool_button(ui, Icon::Text, "글자", "재생 위치에 제목 넣기 (모양은 왼쪽 '글자'에서 고릅니다)").clicked() {
-                    let st = titles::model::presets(self.project.height as f32).remove(0).1;
+                    let st = titles::model::presets(self.project.width as f32, self.project.height as f32).remove(0).1;
                     self.selected = vec![titles::model::add_title(&mut self.project, st, self.playhead)];
                     self.tab = Tab::Text;
                 }

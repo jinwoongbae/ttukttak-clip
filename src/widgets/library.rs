@@ -66,7 +66,7 @@ pub fn show(ui: &mut egui::Ui, tab: &mut Tab, p: &Project, strips: &HashMap<Id, 
                 }
             });
         }
-        Tab::Text => match titles::ui::list(ui, p.height as f32) {
+        Tab::Text => match titles::ui::list(ui, p.width as f32, p.height as f32) {
             Some(titles::ui::Pick::Title(st)) => act = Some(Action::AddText(st)),
             Some(titles::ui::Pick::Solid(c)) => act = Some(Action::AddSolid(c)),
             None => {}

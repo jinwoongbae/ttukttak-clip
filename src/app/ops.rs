@@ -20,7 +20,7 @@ pub const GUIDE: &str = r##"편집 단계는 JSON 배열입니다. 단계마다 
 
 {"op":"project", "shape":"가로|세로|정사각|세로45", "quality":720|1080|2160, "width":1920, "height":1080, "fps":30, "background":"#000000"}
     영상 틀 (shape+quality 또는 width+height). 빈 프로젝트에 처음 넣은 영상이 틀을 정하기도 합니다.
-{"op":"add_media", "path":"C:/영상/a.mp4", "at":0, "track":"V1", "from":2, "to":8}
+{"op":"add_media", "path":"C:/영상/a.mp4", "at":0, "track":"V1", "from":2, "to":8, "fit":"fill"}
     영상·그림·소리 파일 넣기. at이 없으면 영상·그림은 V1 끝에 이어 붙이고, 소리는 0초.
     from/to: 원본에서 쓸 구간(초). 그림은 기본 5초 (len으로 바꿈).
 {"op":"add_title", "text":"제목\n둘째 줄", "at":0, "len":4, "preset":"기본 제목|굵은 제목|자막|노란 강조|테두리 글자",
@@ -34,11 +34,12 @@ pub const GUIDE: &str = r##"편집 단계는 JSON 배열입니다. 단계마다 
 {"op":"move", "clip":5, "at":10, "track":"V2"}                  옮기기 (놓인 자리의 다른 클립은 잘려 나감)
 {"op":"trim", "clip":5, "start":1, "end":6}                     클립의 시작·끝을 타임라인 시간으로 (보이는 장면은 그대로)
 {"op":"set", "clip":5, "speed":2, "volume":0.5, "fade_in":0.5, "fade_out":1,
- "x":0, "y":0, "scale":1, "rotation":0, "opacity":1,
+ "fit":"fit|fill", "x":0, "y":0, "scale":1, "rotation":0, "opacity":1,
  "brightness":0, "contrast":0, "saturation":0, "temperature":0,
  "transition":{"kind":"디졸브|검은 화면|흰 화면|닦아내기 ←|닦아내기 →|밀어내기 ←|밀어내기 ↑|확대|원형", "dur":1} 또는 null,
  "text":"…", "size":…, "color":"…" (글자·색 클립은 add_title의 항목도)}
-    클립 고치기. scale 1은 화면에 맞춤, 색 보정은 -1~1, transition은 앞 클립에서 넘어오는 장면 전환.
+    클립 고치기. fit: 틀과 비율이 다른 영상을 fit(전체가 보이게, 남는 곳은 띠)·fill(꽉 채우고 가장자리 잘림).
+    scale 1은 fit/fill 그대로의 크기, 색 보정은 -1~1, transition은 앞 클립에서 넘어오는 장면 전환.
 {"op":"animate", "clip":5, "property":"x|y|scale|rotation|opacity|brightness|contrast|saturation|temperature|volume",
  "keys":[[0,0],[1.5,200,"smooth"]]}
     움직임: [클립 시작부터 초, 값, 넘어가는 방식(linear|smooth|hold)]. keys가 []이면 움직임을 없앰.
@@ -277,17 +278,21 @@ pub fn apply(p: &mut Project, s: &Value, base: Option<&Path>) -> Result<Value, S
             if !p.tracks[ti].is_free(cs, ce, Some(c)) {
                 p.clear_range(ti, cs, ce, c);
             }
+            match s.get("fit").and_then(Value::as_str) {
+                Some("fill" | "채우기") => p.clip_mut(c).unwrap().fill = true,
+                Some("fit" | "맞추기") | None => {}
+                Some(f) => return Err(format!("fit은 fit이나 fill: {f}")),
+            }
             let mut r = placed(p, c);
             r["width"] = json!(p.width);
             r["height"] = json!(p.height);
             Ok(r)
         }
         "add_title" => {
-            // Sized by the frame's short side, so a tall frame's titles fit across.
-            let short = p.width.min(p.height) as f32;
+            let (w, h) = (p.width as f32, p.height as f32);
             let mut st = match s.get("preset").and_then(Value::as_str) {
-                Some(name) => titles::presets(short).into_iter().find(|(n, _)| *n == name).map(|(_, st)| st).ok_or_else(|| format!("preset '{name}'이 없습니다"))?,
-                None => titles::presets(short).remove(0).1,
+                Some(name) => titles::presets(w, h).into_iter().find(|(n, _)| *n == name).map(|(_, st)| st).ok_or_else(|| format!("preset '{name}'이 없습니다"))?,
+                None => titles::presets(w, h).remove(0).1,
             };
             text_style(&mut st, s)?;
             let at = num(s, "at").unwrap_or(0.0);
@@ -383,6 +388,12 @@ pub fn apply(p: &mut Project, s: &Value, base: Option<&Path>) -> Result<Value, S
                     a.value = v as f32;
                     a.keys.clear();
                 }
+            }
+            match s.get("fit").and_then(Value::as_str) {
+                Some("fit" | "맞추기") => c.fill = false,
+                Some("fill" | "채우기") => c.fill = true,
+                Some(f) => return Err(format!("fit은 fit(맞추기, 띠가 생김)이나 fill(채우기, 가장자리 잘림): {f}")),
+                None => {}
             }
             if let Some(v) = num(s, "fade_in") {
                 c.fade_in = v.clamp(0.0, c.len);

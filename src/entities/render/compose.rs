@@ -131,7 +131,7 @@ impl Cx<'_> {
                 if !m.has_video() {
                     return;
                 }
-                let (dw, dh) = fitted(m, self.p);
+                let (dw, dh) = fitted(m, self.p, c.fill);
                 // Decoded only as large as it shows (a zoomed clip needs more).
                 let most = c.transform.scale.keys.iter().map(|k| k.v).fold(c.transform.scale.value, f32::max).max(1.0);
                 let want_w = (dw * self.k * most).ceil() as u32;
@@ -166,10 +166,12 @@ impl Cx<'_> {
     }
 }
 
-/// The size a media clip shows at with scale 1: fitted inside the frame.
-pub fn fitted(m: &Media, p: &Project) -> (f32, f32) {
+/// The size a media clip shows at with scale 1: fitted inside the frame,
+/// or (`fill`) covering it.
+pub fn fitted(m: &Media, p: &Project, fill: bool) -> (f32, f32) {
     let (mw, mh) = (m.width.max(1) as f32, m.height.max(1) as f32);
-    let s = (p.width as f32 / mw).min(p.height as f32 / mh);
+    let (a, b) = (p.width as f32 / mw, p.height as f32 / mh);
+    let s = if fill { a.max(b) } else { a.min(b) };
     (mw * s, mh * s)
 }
 
@@ -228,7 +230,7 @@ pub fn outline(p: &Project, c: &Clip, t: f64) -> Option<[Point; 4]> {
             if !m.has_video() {
                 return None;
             }
-            let (w, h) = fitted(m, p);
+            let (w, h) = fitted(m, p, c.fill);
             Rect::from_xywh(-w / 2.0, -h / 2.0, w, h)?
         }
         Source::Solid(_) => Rect::from_xywh(-(p.width as f32) / 2.0, -(p.height as f32) / 2.0, p.width as f32, p.height as f32)?,
