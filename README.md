@@ -1,3 +1,6 @@
+> **이 저장소는 보관되었습니다.** 뚝딱클립는 이제 [jinwoongbae/ttukttak](https://github.com/jinwoongbae/ttukttak/tree/main/apps/clip)의 `apps/clip`에서 개발합니다.
+> 지금까지의 커밋 기록은 모두 그쪽으로 옮겨 갔습니다. 예전 릴리스는 이 저장소에 그대로 있고, 새 릴리스는 새 저장소에 `clip-v…` 태그로 올라갑니다.
+
 # 뚝딱클립 (TtukttakClip)
 
 무료 멀티트랙 영상 편집기. Rust + egui, 영상·소리 읽기와 쓰기는 FFmpeg.
