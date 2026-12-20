@@ -47,6 +47,11 @@ impl Importer {
 }
 
 /// Files a file dialog offers.
-pub const EXTENSIONS: [&str; 22] = [
-    "mp4", "mov", "mkv", "avi", "webm", "m4v", "wmv", "mts", "ts", "flv", "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "png", "jpg", "jpeg", "bmp", "webp",
+pub const EXTENSIONS: &[&str] = &[
+    // video
+    "mp4", "mov", "mkv", "avi", "webm", "m4v", "wmv", "mts", "m2ts", "ts", "flv", "mpg", "mpeg", "3gp", "mxf", "vob",
+    // sound
+    "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "wma",
+    // pictures
+    "png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff",
 ];

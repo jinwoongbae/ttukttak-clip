@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::entities::project::model::{Media, MediaKind};
 use crate::shared::lib::ffmpeg;
 
-const PICTURES: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "tif"];
+const PICTURES: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff"];
 
 pub fn is_picture(path: &Path) -> bool {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).is_some_and(|e| PICTURES.contains(&e.as_str()))
