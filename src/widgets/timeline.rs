@@ -27,6 +27,10 @@ enum Drag {
     Trim { id: Id, left: bool },
     Fade { id: Id, out: bool },
     Scrub,
+    /// Dragging out a new movement on a clip, from `from` (seconds into it).
+    NewMove { id: Id, from: f64, to: f64 },
+    /// Dragging the end of a movement (its keys at `t`, seconds into the clip).
+    MoveKey { id: Id, t: f64 },
 }
 
 pub struct Timeline {
@@ -48,6 +52,8 @@ pub struct Timeline {
     pub fit_later: bool,
     /// Tracks ticked in their headers (by track id), for removing together.
     pub checked: Vec<Id>,
+    /// The clip waiting for a movement's stretch to be dragged out on it.
+    pub making: Option<Id>,
 }
 
 #[derive(Default)]
@@ -59,11 +65,13 @@ pub struct Out {
     /// The mouse is moving or trimming something.
     pub busy: bool,
     pub status: Option<String>,
+    /// A movement dragged out on a clip: (clip, from, to) seconds into it.
+    pub new_move: Option<(Id, f64, f64)>,
 }
 
 impl Default for Timeline {
     fn default() -> Self {
-        Timeline { pps: 60.0, scroll: 0.0, vscroll: 0.0, snap: true, drag: None, menu: None, rows: Vec::new(), area: Rect::NOTHING, follow: true, fit_later: false, checked: Vec::new() }
+        Timeline { pps: 60.0, scroll: 0.0, vscroll: 0.0, snap: true, drag: None, menu: None, rows: Vec::new(), area: Rect::NOTHING, follow: true, fit_later: false, checked: Vec::new(), making: None }
     }
 }
 
@@ -233,8 +241,37 @@ impl Timeline {
             }
         }
 
+        // The ends of the chosen clip's movements, as drawn: (clip, key time, x, row bottom).
+        let move_ends: Vec<(Id, f64, f32, f32)> = match selected.as_slice() {
+            [id] => p.find(*id).and_then(|(ti, _)| self.rows.iter().find(|(t, _)| *t == ti).map(|(_, r)| (*r, p.clip(*id).unwrap()))).map_or(Vec::new(), |(row, c)| {
+                c.moves().iter().flat_map(|m| [m.start, m.end]).map(|t| (c.id, t, self.x(c.start + t), row.bottom())).collect()
+            }),
+            _ => Vec::new(),
+        };
+        let end_at = |pos: Pos2| move_ends.iter().find(|(_, _, x, y)| (pos.x - x).abs() < 6.0 && pos.y > y - 16.0 && pos.y < *y).copied();
+
         // Pressing: select and start a drag.
         if resp.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let press = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+            let on = hit(press, self);
+            if let Some(mid) = self.making {
+                // Dragging out a movement on the clip waiting for one.
+                match on {
+                    Some((id, _, _)) if id == mid => {
+                        let c = p.clip(id).unwrap();
+                        let from = p.snap_frame(self.t(press.x) - c.start).clamp(0.0, c.len);
+                        self.drag = Some(Drag::NewMove { id, from, to: from });
+                    }
+                    _ => self.making = None,
+                }
+            } else if let Some((id, t, _, _)) = end_at(press) {
+                self.drag = Some(Drag::MoveKey { id, t });
+            }
+        }
+        if resp.drag_started_by(egui::PointerButton::Primary)
+            && self.drag.is_none()
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let press = ui.input(|i| i.pointer.press_origin()).unwrap_or(pos);
@@ -308,6 +345,22 @@ impl Timeline {
                     *playhead = p.snap_frame(tp_.max(0.0));
                     out.seeked = true;
                 }
+                Drag::NewMove { id, from, .. } => {
+                    if let Some(c) = p.clip(id) {
+                        let to = p.snap_frame(tp_ - c.start).clamp(0.0, c.len);
+                        self.drag = Some(Drag::NewMove { id, from, to });
+                        out.status = Some(format!("움직임 구간 {} 동안", crate::shared::lib::timecode::secs((to - from).abs())));
+                    }
+                }
+                Drag::MoveKey { id, t } => {
+                    let fps = p.fps;
+                    if let Some(c) = p.clip_mut(id) {
+                        let want = ((tp_ - c.start) * fps).round() / fps;
+                        let now = c.move_key(t, want);
+                        self.drag = Some(Drag::MoveKey { id, t: now });
+                        out.status = Some(format!("움직임 시간 {}", crate::shared::lib::timecode::timecode(c.start + now, fps)));
+                    }
+                }
                 Drag::Move { main, grab, .. } => {
                     let c = p.clip(main).unwrap().clone();
                     let edges = edges_cache.get_or_insert_with(|| p.edges(selected));
@@ -356,7 +409,12 @@ impl Timeline {
             }
         }
         if resp.drag_stopped() || (self.drag.is_some() && !ui.input(|i| i.pointer.any_down())) {
-            if let Some(Drag::Move { main, track, start, .. }) = self.drag.take() {
+            let ended = self.drag.take();
+            if let Some(Drag::NewMove { id, from, to }) = ended {
+                self.making = None;
+                out.new_move = Some((id, from, to));
+            }
+            if let Some(Drag::Move { main, track, start, .. }) = ended {
                 let c = p.clip(main).unwrap().clone();
                 let dt = start - c.start;
                 let (from, _) = p.find(main).unwrap();
@@ -374,8 +432,6 @@ impl Timeline {
                         p.move_clip(id, to, s + dt);
                     }
                 }
-            } else {
-                self.drag = None;
             }
         }
 
@@ -533,16 +589,35 @@ impl Timeline {
         cp.rect_filled(lr, 3.0, Color32::from_black_alpha(130));
         cp.galley(lr.min + vec2(4.0, 1.0), galley, Color32::WHITE);
 
-        // Keyframes of the selected clip.
+        // Movements of the selected clip: a bar for each, ends to drag.
         if sel {
-            let mut times: Vec<f64> = c.anims().iter().flat_map(|a| a.keys.iter().map(|k| k.t)).collect();
-            times.sort_by(f64::total_cmp);
-            times.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
-            for kt in times {
-                let x = self.x(c.start + kt);
-                let y = r.bottom() - 6.0;
-                cp.add(Shape::convex_polygon(vec![pos2(x, y - 5.0), pos2(x + 5.0, y), pos2(x, y + 5.0), pos2(x - 5.0, y)], Color32::from_rgb(255, 210, 90), Stroke::new(1.0, Color32::BLACK)));
+            let gold = Color32::from_rgb(255, 210, 90);
+            let y = r.bottom() - 7.0;
+            for m in c.moves() {
+                let (x0, x1) = (self.x(c.start + m.start), self.x(c.start + m.end));
+                cp.rect_filled(Rect::from_min_max(pos2(x0, y - 3.0), pos2(x1, y + 3.0)), 2.0, gold.gamma_multiply(0.75));
+                for x in [x0, x1] {
+                    cp.rect_filled(Rect::from_center_size(pos2(x, y), vec2(5.0, 12.0)), 1.5, gold);
+                    cp.rect_stroke(Rect::from_center_size(pos2(x, y), vec2(5.0, 12.0)), 1.5, Stroke::new(1.0, Color32::BLACK), StrokeKind::Outside);
+                }
             }
+            // Other keys (from steps or older projects) as small marks.
+            let ends: Vec<f64> = c.moves().iter().flat_map(|m| [m.start, m.end]).collect();
+            for kt in c.key_times().into_iter().filter(|t| !ends.iter().any(|e| (e - t).abs() < 1e-3)) {
+                let x = self.x(c.start + kt);
+                cp.add(Shape::convex_polygon(vec![pos2(x, y - 4.0), pos2(x + 4.0, y), pos2(x, y + 4.0), pos2(x - 4.0, y)], gold, Stroke::new(1.0, Color32::BLACK)));
+            }
+        }
+        // A movement being dragged out, and the clip waiting for one.
+        if let Some(Drag::NewMove { id, from, to }) = self.drag
+            && id == c.id
+        {
+            let (x0, x1) = (self.x(c.start + from.min(to)), self.x(c.start + from.max(to)));
+            cp.rect_filled(Rect::from_min_max(pos2(x0, r.top()), pos2(x1, r.bottom())), 0.0, Color32::from_rgba_unmultiplied(255, 210, 90, 70));
+            cp.rect_stroke(Rect::from_min_max(pos2(x0, r.top()), pos2(x1, r.bottom())), 0.0, Stroke::new(1.5, Color32::from_rgb(255, 210, 90)), StrokeKind::Inside);
+        } else if self.making == Some(c.id) {
+            cp.rect_stroke(r, rad, Stroke::new(2.0, Color32::from_rgb(255, 210, 90)), StrokeKind::Outside);
+            cp.text(r.center(), Align2::CENTER_CENTER, "여기서 끌어 움직임 구간 정하기", FontId::proportional(12.0), Color32::WHITE);
         }
 
         // The transition into this clip.
@@ -776,5 +851,68 @@ impl Timeline {
         if !resp.context_menu_opened() {
             self.menu = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod dragging_a_movement {
+    use super::*;
+    use crate::entities::project::model::{Clip, Source};
+
+    /// Runs the timeline for a frame with these pointer events.
+    fn frame(ctx: &egui::Context, tl: &mut Timeline, p: &mut Project, sel: &mut Vec<Id>, events: Vec<egui::Event>) -> Out {
+        let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 400.0))), events, ..Default::default() };
+        let mut out = None;
+        let (mut playhead, strips, lib) = (0.0, HashMap::new(), Library::default());
+        let mut o = ctx.run_ui(input, |ui| out = Some(tl.show(ui, p, &mut playhead, sel, &strips, &lib, false)));
+        o.textures_delta.clear();
+        out.unwrap()
+    }
+
+    fn press(pos: Pos2, down: bool) -> egui::Event {
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() }
+    }
+
+    #[test]
+    fn dragged_out_on_the_clip_then_its_end_dragged() {
+        let mut p = Project::new();
+        let ti = p.tracks.iter().rposition(|t| t.kind == TrackKind::Video).unwrap();
+        let id = p.alloc();
+        p.tracks[ti].clips.push(Clip::new(id, "색".into(), Source::Solid([9, 9, 9, 255]), 0.0, 10.0));
+        let ctx = egui::Context::default();
+        let mut tl = Timeline::default();
+        let mut sel = vec![id];
+        frame(&ctx, &mut tl, &mut p, &mut sel, vec![]);
+        let row = tl.rows.iter().find(|(t, _)| *t == ti).unwrap().1;
+        let (a, b) = (pos2(tl.x(1.0), row.center().y), pos2(tl.x(3.0), row.center().y));
+
+        // Waiting for a stretch: press at 1 s, drag to 3 s, let go.
+        tl.making = Some(id);
+        frame(&ctx, &mut tl, &mut p, &mut sel, vec![egui::Event::PointerMoved(a), press(a, true)]);
+        for i in 1..=6 {
+            let x = a.x + (b.x - a.x) * i as f32 / 6.0;
+            frame(&ctx, &mut tl, &mut p, &mut sel, vec![egui::Event::PointerMoved(pos2(x, a.y))]);
+        }
+        let out = frame(&ctx, &mut tl, &mut p, &mut sel, vec![press(b, false)]);
+        let (cid, from, to) = out.new_move.expect("a movement dragged out");
+        assert_eq!(cid, id);
+        assert!((from - 1.0).abs() < 0.05 && (to - 3.0).abs() < 0.05, "{from} {to}");
+        assert_eq!(tl.making, None);
+        p.clip_mut(id).unwrap().add_move(from, to).unwrap();
+        // Nothing moved the clip meanwhile.
+        assert_eq!(p.clip(id).unwrap().start, 0.0);
+
+        // Its end, dragged from 3 s to 5 s.
+        frame(&ctx, &mut tl, &mut p, &mut sel, vec![]);
+        let end = pos2(tl.x(to), row.bottom() - 7.0);
+        let x5 = tl.x(5.0);
+        frame(&ctx, &mut tl, &mut p, &mut sel, vec![egui::Event::PointerMoved(end), press(end, true)]);
+        for i in 1..=6 {
+            frame(&ctx, &mut tl, &mut p, &mut sel, vec![egui::Event::PointerMoved(pos2(end.x + (x5 - end.x) * i as f32 / 6.0, end.y))]);
+        }
+        frame(&ctx, &mut tl, &mut p, &mut sel, vec![press(pos2(x5, end.y), false)]);
+        let m = p.clip(id).unwrap().moves()[0];
+        assert!((m.end - 5.0).abs() < 0.05, "end now {}", m.end);
+        assert_eq!(p.clip(id).unwrap().start, 0.0);
     }
 }

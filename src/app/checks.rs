@@ -2,7 +2,8 @@
 //! then quit. TTV_SELECT=n selects the n-th clip (counted over all tracks),
 //! TTV_AT=seconds moves the playhead, TTV_SHOW=export|settings opens that window, TTV_PLAY starts playing,
 //! TTV_TAB=text|transitions opens that tab of the left panel, TTV_GRID shows the grid,
-//! TTV_ALSO=project opens another project in a tab.
+//! TTV_ALSO=project opens another project in a tab, TTV_PAGE=move|sound|effects
+//! opens that page of the clip's settings, TTV_DETACH=n,m puts those clips' settings in windows of their own.
 
 use eframe::egui;
 
@@ -35,6 +36,20 @@ impl App {
                 Ok("text") => self.tab = crate::widgets::library::Tab::Text,
                 Ok("transitions") => self.tab = crate::widgets::library::Tab::Transitions,
                 _ => {}
+            }
+            match std::env::var("TTV_PAGE").as_deref() {
+                Ok("move") => self.insp_page = crate::widgets::inspector::Page::Move,
+                Ok("sound") => self.insp_page = crate::widgets::inspector::Page::Sound,
+                Ok("effects") => self.insp_page = crate::widgets::inspector::Page::Effects,
+                _ => {}
+            }
+            if let Ok(list) = std::env::var("TTV_DETACH") {
+                let ids: Vec<_> = self.project.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id)).collect();
+                for n in list.split(',').filter_map(|n| n.trim().parse::<usize>().ok()) {
+                    if let Some(&id) = ids.get(n) {
+                        self.windows.push(super::side::ClipWindow { id, page: self.insp_page });
+                    }
+                }
             }
             match std::env::var("TTV_SHOW").as_deref() {
                 Ok("export") => self.open_export(),

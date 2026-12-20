@@ -10,6 +10,7 @@ pub mod ops;
 mod files;
 mod keys;
 mod menu;
+mod side;
 mod tabs;
 mod toolbar;
 
@@ -26,7 +27,7 @@ use crate::features::history::model::History;
 use crate::features::import::model::{Importer, Place};
 use crate::features::playback::model::Player;
 use crate::features::grid_snap::{self, model::Grid};
-use crate::features::{project_settings, titles, transition};
+use crate::features::{titles, transition};
 use crate::shared::ui::strip::Strip;
 use crate::shared::lib::{ffmpeg, timecode};
 use crate::shared::ui::controls::small_icon;
@@ -81,6 +82,12 @@ pub struct App {
     /// Every open project; the one on screen is None (its state is in the fields above).
     tabs: Vec<Option<tabs::Session>>,
     cur: usize,
+    /// The page of a clip's settings shown.
+    insp_page: inspector::Page,
+    /// Clips whose settings are in windows of their own.
+    windows: Vec<side::ClipWindow>,
+    /// The chosen clip whose window was last brought to the front.
+    raised: Option<Id>,
     ctx: egui::Context,
 }
 
@@ -119,6 +126,9 @@ impl App {
             shot_at: None,
             tabs: vec![None],
             cur: 0,
+            insp_page: inspector::Page::default(),
+            windows: Vec::new(),
+            raised: None,
             ctx: cc.egui_ctx.clone(),
         };
         if !ffmpeg::available() {
@@ -434,27 +444,7 @@ impl eframe::App for App {
         egui::Panel::left("library").resizable(true).default_size(290.0).size_range(200.0..=520.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(8))).show(ui, |ui| {
             lib_act = library::show(ui, &mut self.tab, &self.project, &self.strips, &self.library.busy, !self.selected.is_empty());
         });
-        let mut insp = None;
-        egui::Panel::right("inspector").resizable(true).default_size(320.0).size_range(240.0..=560.0).frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(10))).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(if self.selected.is_empty() { "프로젝트" } else { "속성" }).strong().size(14.5));
-                if !self.selected.is_empty() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("✕ 선택 해제").on_hover_text("클립 고르기를 풉니다 (Esc, 또는 타임라인·미리보기의 빈 곳 클릭)\n풀면 여기에 프로젝트 설정이 나옵니다").clicked() {
-                            self.selected.clear();
-                        }
-                    });
-                }
-            });
-            ui.separator();
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.selected.as_slice() {
-                [id] => insp = Some(inspector::show(ui, &mut self.project, *id, self.playhead)),
-                [] => project_settings::ui::show(ui, &mut self.project),
-                many => {
-                    ui.label(format!("클립 {}개를 골랐습니다", many.len()));
-                }
-            });
-        });
+        let insp = self.settings(ui);
         let mut v_out = None;
         egui::CentralPanel::no_frame().show(ui, |ui| {
             let full = ui.available_rect_before_wrap();
@@ -470,10 +460,23 @@ impl eframe::App for App {
         if let Some(a) = lib_act {
             self.library_action(a);
         }
-        if let Some(o) = insp
-            && let Some(t) = o.seek
-        {
-            self.seek(t);
+        for (id, o) in insp {
+            if let Some(t) = o.seek {
+                self.seek(t);
+            }
+            match o.making {
+                Some(true) => {
+                    // The stretch is dragged on that clip, so it is the one chosen.
+                    self.selected = vec![id];
+                    self.timeline.making = Some(id);
+                }
+                Some(false) => self.timeline.making = None,
+                None => {}
+            }
+        }
+        // Waiting for a stretch only while that clip is the one chosen.
+        if self.timeline.making.is_some() && self.selected.as_slice() != [self.timeline.making.unwrap()] {
+            self.timeline.making = None;
         }
         self.busy = false;
         if let Some(o) = tl_out {
@@ -487,6 +490,18 @@ impl eframe::App for App {
             }
             if let Some(s) = o.status {
                 self.status = s;
+            }
+            if let Some((id, a, b)) = o.new_move
+                && let Some(c) = self.project.clip_mut(id)
+            {
+                match c.add_move(a, b) {
+                    Ok(m) => {
+                        let start = c.start;
+                        self.status = "움직임을 만들었습니다. 오른쪽에서 시작과 끝 모습을 정하세요".into();
+                        self.seek(start + m.start);
+                    }
+                    Err(e) => self.status = format!("움직임을 만들지 못했습니다: {e}"),
+                }
             }
             self.busy |= o.busy;
         }

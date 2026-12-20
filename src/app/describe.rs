@@ -94,11 +94,20 @@ pub fn clip(p: &Project, c: &Clip) -> Value {
             v[k] = anim(a);
         }
     }
+    let moves = c.moves();
+    if !moves.is_empty() {
+        v["movements"] = json!(moves.iter().map(|m| json!({"from": round(m.start), "to": round(m.end), "ease": format!("{:?}", m.ease).to_lowercase()})).collect::<Vec<_>>());
+    }
     if c.fade_in > 0.0 {
         v["fade_in"] = json!(round(c.fade_in));
     }
     if c.fade_out > 0.0 {
         v["fade_out"] = json!(round(c.fade_out));
+    }
+    for (k, m) in [("enter", c.enter), ("exit", c.exit)] {
+        if let Some(m) = m {
+            v[k] = json!({"kind": m.kind.key(), "dur": round(m.dur)});
+        }
     }
     if let Some(tr) = c.transition {
         v["transition"] = json!({"kind": tr.kind.label(), "dur": round(tr.dur)});

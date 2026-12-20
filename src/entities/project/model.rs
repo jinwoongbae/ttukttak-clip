@@ -218,6 +218,77 @@ impl TransitionKind {
     }
 }
 
+/// How a clip comes in or goes out: moved in from (out to) an edge, grown
+/// or shrunk, or faded. Worked out from the clip's own placement, so it
+/// stays right when the clip is moved, trimmed or keyframed.
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub enum MotionKind {
+    Fade,
+    Left,
+    Right,
+    Top,
+    Bottom,
+    /// From nothing to full size (out: to nothing).
+    Grow,
+    /// From larger, faded (out: to larger, fading).
+    Shrink,
+}
+
+impl MotionKind {
+    pub const ALL: [MotionKind; 7] = [MotionKind::Fade, MotionKind::Left, MotionKind::Right, MotionKind::Top, MotionKind::Bottom, MotionKind::Grow, MotionKind::Shrink];
+
+    /// The name for coming in (`out` false) or going out.
+    pub fn label(self, out: bool) -> &'static str {
+        match (self, out) {
+            (MotionKind::Fade, false) => "서서히 나타나기",
+            (MotionKind::Fade, true) => "서서히 사라지기",
+            (MotionKind::Left, false) => "왼쪽에서",
+            (MotionKind::Left, true) => "왼쪽으로",
+            (MotionKind::Right, false) => "오른쪽에서",
+            (MotionKind::Right, true) => "오른쪽으로",
+            (MotionKind::Top, false) => "위에서",
+            (MotionKind::Top, true) => "위로",
+            (MotionKind::Bottom, false) => "아래에서",
+            (MotionKind::Bottom, true) => "아래로",
+            (MotionKind::Grow, false) => "커지며",
+            (MotionKind::Grow, true) => "작아지며",
+            (MotionKind::Shrink, false) => "작아지며",
+            (MotionKind::Shrink, true) => "커지며",
+        }
+    }
+
+    /// Its name in steps (JSON).
+    pub fn key(self) -> &'static str {
+        match self {
+            MotionKind::Fade => "fade",
+            MotionKind::Left => "left",
+            MotionKind::Right => "right",
+            MotionKind::Top => "top",
+            MotionKind::Bottom => "bottom",
+            MotionKind::Grow => "grow",
+            MotionKind::Shrink => "shrink",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq)]
+pub struct Motion {
+    pub kind: MotionKind,
+    /// Seconds.
+    pub dur: f64,
+}
+
+/// What the coming in and going out do at one moment, on top of the clip's
+/// own placement.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotionFx {
+    /// Project pixels.
+    pub dx: f32,
+    pub dy: f32,
+    pub scale: f32,
+    pub alpha: f32,
+}
+
 /// Into this clip from the one before it on the track. It is centred on the
 /// cut when the two touch (each runs on into its source for half of it);
 /// otherwise it brings this clip in over what is below.
@@ -293,6 +364,11 @@ pub struct Clip {
     pub fill: bool,
     #[serde(default)]
     pub transition: Option<Transition>,
+    /// Coming in at the start, going out at the end.
+    #[serde(default)]
+    pub enter: Option<Motion>,
+    #[serde(default)]
+    pub exit: Option<Motion>,
 }
 
 fn one64() -> f64 {
@@ -321,6 +397,8 @@ impl Clip {
             audio_detached: false,
             fill: false,
             transition: None,
+            enter: None,
+            exit: None,
         }
     }
 
@@ -356,6 +434,37 @@ impl Clip {
     pub fn anims_mut(&mut self) -> [&mut Anim; 10] {
         let (t, c) = (&mut self.transform, &mut self.color);
         [&mut t.x, &mut t.y, &mut t.scale, &mut t.rotation, &mut t.opacity, &mut c.brightness, &mut c.contrast, &mut c.saturation, &mut c.temperature, &mut self.volume]
+    }
+
+    /// The coming in and going out at `local` seconds into the clip, in a
+    /// `w`×`h` frame.
+    pub fn motion_fx(&self, local: f64, w: f32, h: f32) -> MotionFx {
+        let mut fx = MotionFx { dx: 0.0, dy: 0.0, scale: 1.0, alpha: 1.0 };
+        let mut add = |m: Motion, r: f32| {
+            match m.kind {
+                MotionKind::Fade => fx.alpha *= 1.0 - r,
+                MotionKind::Left => fx.dx -= w * r,
+                MotionKind::Right => fx.dx += w * r,
+                MotionKind::Top => fx.dy -= h * r,
+                MotionKind::Bottom => fx.dy += h * r,
+                MotionKind::Grow => fx.scale *= 1.0 - r,
+                MotionKind::Shrink => {
+                    fx.scale *= 1.0 + 0.6 * r;
+                    fx.alpha *= 1.0 - r;
+                }
+            }
+        };
+        // How far from in place: 1 at the edge of the clip, 0 once in.
+        // Slowing as it arrives, speeding up as it leaves.
+        if let Some(m) = self.enter.filter(|m| m.dur > 0.0 && local < m.dur) {
+            let u = (local / m.dur).clamp(0.0, 1.0) as f32;
+            add(m, (1.0 - u).powi(3));
+        }
+        if let Some(m) = self.exit.filter(|m| m.dur > 0.0 && local > self.len - m.dur) {
+            let u = ((local - (self.len - m.dur)) / m.dur).clamp(0.0, 1.0) as f32;
+            add(m, u.powi(3));
+        }
+        fx
     }
 
     /// Fade-in and fade-out at `local` seconds into the clip, 0 to 1.

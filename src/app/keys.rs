@@ -122,7 +122,10 @@ impl App {
             self.timeline.zoom_by(1.0 / 1.4, self.playhead);
         }
         if esc {
-            self.selected.clear();
+            // First Esc stops waiting for a movement's stretch.
+            if self.timeline.making.take().is_none() {
+                self.selected.clear();
+            }
         }
     }
 

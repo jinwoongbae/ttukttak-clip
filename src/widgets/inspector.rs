@@ -1,20 +1,47 @@
-//! The selected clip's settings: what it is, then each feature's section
-//! (words, place, colour, sound, transition, speed, keyframe motion).
+//! The selected clip's settings: what it is, then one page of them at a
+//! time (기본: words and place, 움직임, 색, 소리, 효과: transition and speed).
 
 use eframe::egui::{self, RichText};
 
 use crate::entities::project::model::*;
-use crate::features::{clip_audio, color_grade, keyframes, speed, titles, transform, transition};
+use crate::features::{clip_audio, color_grade, motion, movement, speed, titles, transform, transition};
 use crate::shared::lib::timecode;
-use crate::shared::ui::theme;
+use crate::shared::ui::{controls, theme};
+
+/// The pages of a clip's settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Page {
+    #[default]
+    Basic,
+    Move,
+    Color,
+    Sound,
+    Effects,
+}
+
+impl Page {
+    fn label(self) -> &'static str {
+        match self {
+            Page::Basic => "기본",
+            Page::Move => "움직임",
+            Page::Color => "색",
+            Page::Sound => "소리",
+            Page::Effects => "효과",
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Out {
-    /// Move the playhead here (a keyframe jump).
+    /// Move the playhead here.
     pub seek: Option<f64>,
+    /// Start or stop waiting for a movement's stretch on the timeline.
+    pub making: Option<bool>,
 }
 
-pub fn show(ui: &mut egui::Ui, p: &mut Project, id: Id, playhead: f64) -> Out {
+/// `making`: a movement's stretch is being waited for on the timeline.
+/// `page`: the page shown; one the clip has none of falls back to its first.
+pub fn show(ui: &mut egui::Ui, p: &mut Project, id: Id, playhead: f64, making: bool, page: &mut Page) -> Out {
     let mut out = Out::default();
     let Some((ti, _)) = p.find(id) else { return out };
     let kind = p.tracks[ti].kind;
@@ -46,25 +73,59 @@ pub fn show(ui: &mut egui::Ui, p: &mut Project, id: Id, playhead: f64) -> Out {
     }
     ui.add_space(4.0);
 
-    let mut jump = None;
-    titles::ui::editor(ui, &mut c.source);
-    if kind == TrackKind::Video {
-        jump = jump.or(transform::ui::section_ui(ui, c, local, media.as_ref(), pw, ph));
-        if media.as_ref().is_some_and(Media::has_video) {
-            jump = jump.or(color_grade::ui::section_ui(ui, c, local));
-        }
-    }
+    let picture = kind == TrackKind::Video;
+    let color = picture && media.as_ref().is_some_and(Media::has_video);
     let heard = media.as_ref().is_some_and(|m| m.has_audio) && (kind == TrackKind::Audio || !c.audio_detached);
-    jump = jump.or(clip_audio::ui::section_ui(ui, c, local, heard));
-    if kind == TrackKind::Video {
-        transition::ui::section_ui(ui, c);
+    let timed = media.as_ref().is_some_and(|m| m.kind != MediaKind::Image);
+    let has_basic = picture || !matches!(c.source, Source::Media(_));
+    let pages: Vec<Page> = [(Page::Basic, has_basic), (Page::Move, true), (Page::Color, color), (Page::Sound, true), (Page::Effects, picture || timed)]
+        .into_iter()
+        .filter_map(|(pg, on)| on.then_some(pg))
+        .collect();
+    if !pages.contains(page) {
+        *page = pages[0];
     }
-    let new_speed = if media.as_ref().is_some_and(|m| m.kind != MediaKind::Image) { speed::ui::section_ui(ui, c.speed) } else { None };
-    keyframes::ui::ease_ui(ui, c, local);
+    let items: Vec<(Page, &str)> = pages.iter().map(|pg| (*pg, pg.label())).collect();
+    controls::tabs(ui, page, &items);
+
+    let mut new_speed = None;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        // One page at a time: its sections stay open, no folding.
+        controls::set_flat(ui, true);
+        match *page {
+            Page::Basic => {
+                titles::ui::editor(ui, &mut c.source);
+                if picture {
+                    transform::ui::section_ui(ui, c, local, media.as_ref(), pw, ph);
+                }
+            }
+            Page::Move => {
+                let mv = movement::ui::section_ui(ui, c, local, start, fps, &movement::ui::Parts { picture, color, sound: heard }, (pw, ph), making);
+                out.making = mv.making;
+                out.seek = mv.seek.map(|t| start + t);
+                if picture {
+                    ui.add_space(8.0);
+                    motion::ui::section_ui(ui, c);
+                }
+            }
+            Page::Color => color_grade::ui::section_ui(ui, c, local),
+            Page::Sound => clip_audio::ui::section_ui(ui, c, local, heard),
+            Page::Effects => {
+                if picture {
+                    transition::ui::section_ui(ui, c);
+                    ui.add_space(8.0);
+                }
+                if timed {
+                    new_speed = speed::ui::section_ui(ui, c.speed);
+                }
+            }
+        }
+        controls::set_flat(ui, false);
+    });
 
     if let Some(s) = new_speed {
         p.set_speed(id, s);
     }
-    out.seek = jump.map(|t| start + t).or(to_clip.then_some(start));
+    out.seek = out.seek.or(to_clip.then_some(start));
     out
 }

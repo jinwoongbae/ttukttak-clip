@@ -3,6 +3,7 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, pos2, vec2};
 
+use crate::entities::project::anim::KEY_TOL;
 use crate::entities::project::model::{Id, Project, TrackKind};
 use crate::entities::render::compose;
 use crate::features::grid_snap::model::{Grid, snap_1d};
@@ -100,7 +101,12 @@ impl Viewer {
         let centre = quad.iter().fold(Pos2::ZERO, |a, q| a + q.to_vec2()) / 4.0;
 
         let local = playhead - c.start;
+        // A clip with movements is changed at a movement's start or end (its
+        // look there); in between it shows the motion and is not dragged.
+        let times = c.key_times();
+        let free = times.is_empty() || times.iter().any(|t| (t - local).abs() < KEY_TOL);
         if resp.drag_started()
+            && free
             && let Some(press) = ui.input(|i| i.pointer.press_origin())
         {
             let near_corner = quad.iter().any(|q| q.distance(press) < 10.0);
@@ -114,7 +120,9 @@ impl Viewer {
         if let Some(pos) = resp.hover_pos()
             && self.grab.is_none()
         {
-            if quad.iter().any(|q| q.distance(pos) < 10.0) {
+            if !free && (inside(&quad, pos) || quad.iter().any(|q| q.distance(pos) < 10.0)) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed);
+            } else if quad.iter().any(|q| q.distance(pos) < 10.0) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
             } else if inside(&quad, pos) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Move);

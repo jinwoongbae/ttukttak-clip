@@ -81,7 +81,7 @@ impl App {
     }
 
     pub(super) fn import_dialog(&mut self) {
-        if let Some(files) = rfd::FileDialog::new().add_filter("영상·소리·그림", &EXTENSIONS).add_filter("모든 파일", &["*"]).pick_files() {
+        if let Some(files) = rfd::FileDialog::new().add_filter("영상·소리·그림", EXTENSIONS).add_filter("모든 파일", &["*"]).pick_files() {
             self.importer.add(files, Place::Library);
         }
     }

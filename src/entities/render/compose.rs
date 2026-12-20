@@ -112,15 +112,17 @@ impl Cx<'_> {
     /// per project pixel (content is drawn around (0, 0)).
     fn placement(&self, c: &Clip, local: f64) -> Transform {
         let tr = &c.transform;
-        let s = tr.scale.at(local);
-        Transform::from_translate(self.w as f32 / 2.0 + tr.x.at(local) * self.k, self.h as f32 / 2.0 + tr.y.at(local) * self.k)
+        let fx = c.motion_fx(local, self.p.width as f32, self.p.height as f32);
+        let s = tr.scale.at(local) * fx.scale;
+        Transform::from_translate(self.w as f32 / 2.0 + (tr.x.at(local) + fx.dx) * self.k, self.h as f32 / 2.0 + (tr.y.at(local) + fx.dy) * self.k)
             .pre_rotate(tr.rotation.at(local))
             .pre_scale(s * self.k, s * self.k)
     }
 
     fn clip(&mut self, dst: &mut Pixmap, c: &Clip, t: f64, extra: Transform, alpha: f32, mask: Option<&Mask>) {
         let local = t - c.start;
-        let opacity = (c.transform.opacity.at(local) * c.fade_gain(local.clamp(0.0, c.len)) * alpha).clamp(0.0, 1.0);
+        let fx = c.motion_fx(local, self.p.width as f32, self.p.height as f32);
+        let opacity = (c.transform.opacity.at(local) * c.fade_gain(local.clamp(0.0, c.len)) * fx.alpha * alpha).clamp(0.0, 1.0);
         if opacity <= 0.001 {
             return;
         }
@@ -263,8 +265,9 @@ pub fn outline(p: &Project, c: &Clip, t: f64) -> Option<[Point; 4]> {
         }
     };
     let tr = &c.transform;
-    let s = tr.scale.at(local);
-    let tf = Transform::from_translate(p.width as f32 / 2.0 + tr.x.at(local), p.height as f32 / 2.0 + tr.y.at(local)).pre_rotate(tr.rotation.at(local)).pre_scale(s, s);
+    let fx = c.motion_fx(local, p.width as f32, p.height as f32);
+    let s = tr.scale.at(local) * fx.scale;
+    let tf = Transform::from_translate(p.width as f32 / 2.0 + tr.x.at(local) + fx.dx, p.height as f32 / 2.0 + tr.y.at(local) + fx.dy).pre_rotate(tr.rotation.at(local)).pre_scale(s, s);
     let mut pts = [Point::from_xy(r.left(), r.top()), Point::from_xy(r.right(), r.top()), Point::from_xy(r.right(), r.bottom()), Point::from_xy(r.left(), r.bottom())];
     tf.map_points(&mut pts);
     Some(pts)

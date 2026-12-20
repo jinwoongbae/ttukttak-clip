@@ -123,8 +123,10 @@ impl Project {
             *r = l.split_off(local);
         }
         right.transition = None;
+        right.enter = None;
         right.fade_in = 0.0;
         c.len = local;
+        c.exit = None;
         c.fade_out = 0.0;
         self.tracks[ti].clips.insert(ci + 1, right);
         Some(new_id)

@@ -25,6 +25,7 @@ pub(super) struct Session {
     timeline: Timeline,
     status: String,
     export: Option<ExportDialog>,
+    windows: Vec<side::ClipWindow>,
 }
 
 impl Session {
@@ -51,6 +52,7 @@ impl Session {
             timeline: Timeline::default(),
             status: String::new(),
             export: None,
+            windows: Vec::new(),
         }
     }
 
@@ -83,6 +85,7 @@ impl App {
         std::mem::swap(&mut self.timeline, &mut s.timeline);
         std::mem::swap(&mut self.status, &mut s.status);
         std::mem::swap(&mut self.export, &mut s.export);
+        std::mem::swap(&mut self.windows, &mut s.windows);
         self.busy = false;
     }
 

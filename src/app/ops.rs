@@ -37,12 +37,18 @@ pub const GUIDE: &str = r##"편집 단계는 JSON 배열입니다. 단계마다 
  "fit":"fit|fill", "x":0, "y":0, "scale":1, "rotation":0, "opacity":1,
  "brightness":0, "contrast":0, "saturation":0, "temperature":0,
  "transition":{"kind":"디졸브|검은 화면|흰 화면|닦아내기 ←|닦아내기 →|밀어내기 ←|밀어내기 ↑|확대|원형", "dur":1} 또는 null,
+ "enter":{"kind":"fade|left|right|top|bottom|grow|shrink", "dur":0.5} 또는 null, "exit":{…} 또는 null,
  "text":"…", "size":…, "color":"…" (글자·색 클립은 add_title의 항목도)}
-    클립 고치기. fit: 틀과 비율이 다른 영상을 fit(전체가 보이게, 남는 곳은 띠)·fill(꽉 채우고 가장자리 잘림).
+    클립 고치기. enter/exit: 들어오기·나가기 (left는 들어올 때 왼쪽에서, 나갈 때 왼쪽으로; grow는 커지며 나타나기·작아지며 사라지기).
+    fit: 틀과 비율이 다른 영상을 fit(전체가 보이게, 남는 곳은 띠)·fill(꽉 채우고 가장자리 잘림).
     scale 1은 fit/fill 그대로의 크기, 색 보정은 -1~1, transition은 앞 클립에서 넘어오는 장면 전환.
+{"op":"movement", "clip":5, "from":1, "to":3, "start":{"x":-500,"opacity":0}, "end":{"x":0,"opacity":1}, "ease":"smooth"}
+    움직임: 클립의 from~to초(클립 시작부터) 동안 start 모습에서 end 모습으로. 안 적은 값은 지금 그대로.
+    값 이름은 animate의 property와 같고, 다른 움직임과 겹칠 수 없습니다.
 {"op":"animate", "clip":5, "property":"x|y|scale|rotation|opacity|brightness|contrast|saturation|temperature|volume",
  "keys":[[0,0],[1.5,200,"smooth"]]}
-    움직임: [클립 시작부터 초, 값, 넘어가는 방식(linear|smooth|hold)]. keys가 []이면 움직임을 없앰.
+    움직임: [클립 시작부터 초, 값, 다음 키까지 넘어가는 방식(smooth 기본|linear|hold)]. keys가 []이면 움직임을 없앰.
+    글자가 날아 들어오는 정도라면 set의 enter/exit가 더 간단합니다.
 {"op":"detach_audio", "clip":5}                                 영상의 소리를 소리 트랙으로 떼어 내기
 {"op":"close_gaps", "track":"V1"}                               빈 곳 당기기 (다른 트랙도 같이 움직임)
 {"op":"track", "track":"A1", "volume":0.3, "muted":false, "hidden":false, "locked":false}
@@ -403,6 +409,18 @@ pub fn apply(p: &mut Project, s: &Value, base: Option<&Path>) -> Result<Value, S
             if let Some(v) = num(s, "fade_out") {
                 c.fade_out = v.clamp(0.0, c.len);
             }
+            for (k, slot) in [("enter", &mut c.enter), ("exit", &mut c.exit)] {
+                match s.get(k) {
+                    Some(Value::Null) => *slot = None,
+                    Some(m) => {
+                        let name = m.get("kind").and_then(Value::as_str).unwrap_or("fade");
+                        let kind = MotionKind::ALL.into_iter().find(|x| x.key() == name || x.label(k == "exit") == name).ok_or_else(|| format!("{k}.kind는 fade, left, right, top, bottom, grow, shrink: {name}"))?;
+                        let dur = m.get("dur").and_then(Value::as_f64).unwrap_or(0.5).clamp(0.1, c.len);
+                        *slot = Some(Motion { kind, dur });
+                    }
+                    None => {}
+                }
+            }
             match s.get("transition") {
                 Some(Value::Null) => c.transition = None,
                 Some(t) => {
@@ -439,7 +457,7 @@ pub fn apply(p: &mut Project, s: &Value, base: Option<&Path>) -> Result<Value, S
                 let a = k.as_array().ok_or("key는 [초, 값] 또는 [초, 값, \"smooth\"]")?;
                 let t = a.first().and_then(Value::as_f64).ok_or("key의 첫째는 초")?;
                 let v = a.get(1).and_then(Value::as_f64).ok_or("key의 둘째는 값")?;
-                let ease = match a.get(2).and_then(Value::as_str).unwrap_or("linear") {
+                let ease = match a.get(2).and_then(Value::as_str).unwrap_or("smooth") {
                     "linear" | "일정하게" => Ease::Linear,
                     "smooth" | "부드럽게" => Ease::Smooth,
                     "hold" | "멈춤" => Ease::Hold,
@@ -455,6 +473,29 @@ pub fn apply(p: &mut Project, s: &Value, base: Option<&Path>) -> Result<Value, S
             }
             a.keys = ks;
             Ok(json!({"clip": id, "property": prop, "keys": a.keys.len()}))
+        }
+        "movement" => {
+            let id = clip_id(p, s, "clip")?;
+            let (a, b) = (need(s, "from")?, need(s, "to")?);
+            let c = p.clip_mut(id).unwrap();
+            let m = c.add_move(a, b)?;
+            for (side, t) in [("start", m.start), ("end", m.end)] {
+                if let Some(o) = s.get(side).and_then(Value::as_object) {
+                    for (k, v) in o {
+                        let v = v.as_f64().ok_or_else(|| format!("{side}.{k}은 숫자"))? as f32;
+                        anim_of(c, k)?.set_key(t, v);
+                    }
+                }
+            }
+            if let Some(e) = s.get("ease").and_then(Value::as_str) {
+                c.set_ease(m.start, match e {
+                    "linear" | "일정하게" => Ease::Linear,
+                    "smooth" | "부드럽게" => Ease::Smooth,
+                    "hold" | "멈춤" => Ease::Hold,
+                    _ => return Err(format!("ease는 smooth, linear, hold: {e}")),
+                });
+            }
+            Ok(json!({"clip": id, "from": round(m.start), "to": round(m.end)}))
         }
         "detach_audio" => {
             let id = clip_id(p, s, "clip")?;

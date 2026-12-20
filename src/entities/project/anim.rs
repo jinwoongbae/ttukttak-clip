@@ -87,8 +87,14 @@ impl Anim {
         } else if let Some(i) = self.key_at(t) {
             self.keys[i].v = v;
         } else {
-            self.insert(Key { t, v, ease: Ease::Linear });
+            self.insert(Key { t, v, ease: self.ease_at(t) });
         }
+    }
+
+    /// The way the motion runs at `t`: the key before's, or smooth (what
+    /// a new key starts with).
+    fn ease_at(&self, t: f64) -> Ease {
+        self.keys.iter().rev().find(|k| k.t <= t).map_or(Ease::Smooth, |k| k.ease)
     }
 
     /// Adds a key at `t` with the value there, or takes the key there away.
@@ -101,7 +107,8 @@ impl Anim {
             }
         } else {
             let v = self.at(t);
-            self.insert(Key { t, v, ease: Ease::Linear });
+            let ease = self.ease_at(t);
+            self.insert(Key { t, v, ease });
         }
     }
 
@@ -130,20 +137,13 @@ impl Anim {
         if !self.keys.is_empty() {
             let v = self.at(t);
             if self.key_at(t).is_none() {
-                self.insert(Key { t, v, ease: Ease::Linear });
-                right.insert(Key { t, v, ease: Ease::Linear });
+                let ease = self.ease_at(t);
+                self.insert(Key { t, v, ease });
+                right.insert(Key { t, v, ease });
             }
             right.shift(-t);
         }
         right
-    }
-
-    pub fn prev_key(&self, t: f64) -> Option<f64> {
-        self.keys.iter().rev().map(|k| k.t).find(|&k| k < t - KEY_TOL)
-    }
-
-    pub fn next_key(&self, t: f64) -> Option<f64> {
-        self.keys.iter().map(|k| k.t).find(|&k| k > t + KEY_TOL)
     }
 }
 
@@ -166,6 +166,18 @@ mod tests {
     }
 
     #[test]
+    fn new_keys_run_smoothly_and_follow_the_one_before() {
+        let mut a = Anim::new(0.0);
+        a.toggle_key(0.0);
+        assert_eq!(a.keys[0].ease, Ease::Smooth);
+        a.keys[0].ease = Ease::Hold;
+        a.set(2.0, 1.0);
+        // A key put between takes the way the motion ran there.
+        a.toggle_key(1.0);
+        assert_eq!(a.keys[1].ease, Ease::Hold);
+    }
+
+    #[test]
     fn removing_the_last_key_keeps_its_value() {
         let mut a = Anim::new(1.0);
         a.toggle_key(1.0);
@@ -179,6 +191,7 @@ mod tests {
     fn split_keeps_the_motion_on_both_sides() {
         let mut a = Anim::new(0.0);
         a.toggle_key(0.0);
+        a.keys[0].ease = Ease::Linear;
         a.set(4.0, 4.0);
         let b = a.split_off(1.0);
         assert_eq!(a.at(1.0), 1.0);

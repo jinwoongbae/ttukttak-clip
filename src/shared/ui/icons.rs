@@ -42,6 +42,10 @@ pub enum Icon {
     Film,
     Plus,
     Minus,
+    /// Out into a window of its own.
+    PopOut,
+    /// Back in from a window of its own.
+    DockIn,
 }
 
 /// Paint `icon` inside `r` (designed on a 24x24 grid). `accent` colours details.
@@ -283,6 +287,18 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, color: Color32, accent: Color32) 
         Icon::Unlock => padlock(true),
         Icon::Plus => plus(p, r.center(), (6.0 * s).max(5.0), 2.0, color),
         Icon::Minus => minus(p, r.center(), (6.0 * s).max(5.0), 2.0, color),
+        Icon::PopOut => {
+            // Two windows, one over the other (⧉): out into a window of its own.
+            poly(&[(8.0, 7.0), (8.0, 4.0), (21.0, 4.0), (21.0, 15.0), (17.0, 15.0)], false, thin);
+            rect(3.0, 9.0, 16.0, 20.0, 1.0, st);
+            line(at(3.0, 12.0), at(16.0, 12.0), acc);
+        }
+        Icon::DockIn => {
+            // A window with a panel down its right side: back into the panel.
+            rect(3.0, 5.0, 21.0, 19.0, 1.0, st);
+            p.rect_filled(Rect::from_min_max(at(14.0, 5.0), at(21.0, 19.0)), 0.0, accent.gamma_multiply(0.55));
+            line(at(14.0, 5.0), at(14.0, 19.0), acc);
+        }
     }
 }
 

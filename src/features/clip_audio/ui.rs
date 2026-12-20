@@ -8,13 +8,11 @@ use crate::shared::ui::controls::section;
 use crate::shared::ui::theme;
 
 /// `heard`: the clip's sound plays (it has some, and it was not moved off).
-/// Returns a clip time to move the playhead to (a keyframe jump).
-pub fn section_ui(ui: &mut egui::Ui, c: &mut Clip, local: f64, heard: bool) -> Option<f64> {
-    let mut jump = None;
+pub fn section_ui(ui: &mut egui::Ui, c: &mut Clip, local: f64, heard: bool) {
     if heard {
         section(ui, "소리", true, |ui| {
             egui::Grid::new("sound").num_columns(3).spacing([6.0, 5.0]).show(ui, |ui| {
-                jump = anim_row(ui, "음량", &mut c.volume, local, 100.0, 0.0..=400.0, " %", 1.0, 0.5);
+                anim_row(ui, "음량", &mut c.volume, local, 100.0, 0.0..=400.0, " %", 1.0, 0.5);
             });
         });
     } else if c.audio_detached {
@@ -31,5 +29,4 @@ pub fn section_ui(ui: &mut egui::Ui, c: &mut Clip, local: f64, heard: bool) -> O
             ui.end_row();
         });
     });
-    jump
 }
